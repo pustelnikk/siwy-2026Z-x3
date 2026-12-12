@@ -78,29 +78,48 @@ def run_experiment(cfg) -> Path:
     seed_everything(cfg.seed)
     run_dir = Path(cfg.output_dir) / f"{cfg.name}_{datetime.now():%Y%m%d_%H%M%S}"
     (run_dir / "figures").mkdir(parents=True)
+
+    # saves the experiment config in the run directory
     OmegaConf.save(cfg, run_dir / "config.yaml")
     log.info("Run directory: %s", run_dir)
 
+    # prepares devices and model
     device = resolve_device(cfg.device)
     model = load_model(cfg.model.arch, cfg.model.checkpoint, device)
     model_name = f"{cfg.model.arch}:{cfg.model.checkpoint}"
+
+    # how many samples each clip consists of
+    # 4 second at 16kHz -> 4 * 16_000 == 64_000
     window = int(cfg.data.clip_seconds * model.sample_rate)
     clips = load_clips(cfg.data, model.sample_rate, window, cfg.seed)
+
+    # grab center 4 second from each clip
     windows = np.stack([center_window(c.wave, window) for c in clips])
 
     unknown = set(cfg.checks.run) - set(CHECKS)
     if unknown:
         raise ValueError(f"unknown checks {sorted(unknown)}; available: {sorted(CHECKS)}")
+
+    # ctx passed around during experiments, simplifies information (model, clips etc) propagation
+    # between experiment steps
     ctx = CheckContext(model=model, clips=clips, windows=windows, cfg=cfg)
+    
+    # count total rounds between checks
     ctx.total_rounds = 1 + sum(ROUNDS[name](ctx) for name in cfg.checks.run)
     unavailable = []
+    
+    # calculate attr methods for the clips (windows)
     for method in cfg.attribution.methods:
+        # don't perform attr test if specific test doesnt work on the specfiec model
         if not is_available(method, model):
             log.warning("method %s is unavailable for %s", method, cfg.model.arch)
             unavailable.append(method)
             continue
+        # perform the attr test
         ctx.originals[method] = ctx.explain(windows, method)
     ctx.progress("original maps")
+
+    # saves the calculated maps 
     np.savez_compressed(run_dir / "maps.npz", **{m: e.maps for m, e in ctx.originals.items()})
 
     first = next(iter(ctx.originals.values()))
@@ -113,8 +132,9 @@ def run_experiment(cfg) -> Path:
             "score": first.scores,
         }
     ).to_csv(run_dir / "predictions.csv", index=False)
-
-    results = run_checks(ctx, model_name, run_dir)
+    # runs sanity checks (randomization, shift, equivariance etc)
+    results = run_checks(ctx, model_name, run_dir) 
+    # statyistical summary ref vs other and ref vs ref'
     summary = summarize(results, cfg.n_bootstrap, cfg.seed)
     if unavailable:
         summary = pd.concat(
