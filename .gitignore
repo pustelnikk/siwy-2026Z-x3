@@ -11,6 +11,7 @@ dist/
 # Data and model outputs (reproducible from configs)
 data/
 results/
+checkpoints/
 *.npz
 
 # Editors / OS

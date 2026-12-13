@@ -17,6 +17,10 @@ data:
 run config="configs/pilot.yaml" *overrides:
     uv run audiosanity run {{config}} {{overrides}}
 
+# Train a task head on a frozen backbone: `just train-head configs/ast_esc50_head.yaml optim.epochs=50`
+train-head config="configs/ast_esc50_head.yaml" *overrides:
+    uv run audiosanity train-head {{config}} {{overrides}}
+
 # Fast end-to-end run on 4 clips
 smoke:
     uv run audiosanity run configs/smoke.yaml

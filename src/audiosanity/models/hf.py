@@ -15,6 +15,9 @@ from transformers import (
     Wav2Vec2FeatureExtractor,
     Wav2Vec2ForSequenceClassification,
 )
+from transformers.models.audio_spectrogram_transformer.modeling_audio_spectrogram_transformer import (
+    ASTMLPHead,
+)
 
 from audiosanity.models.base import AudioClassifier
 
@@ -46,7 +49,11 @@ class ASTClassifier(AudioClassifier):
             num_mel_bins=model.config.num_mel_bins, max_length=model.config.max_length
         )
         self.labels = [model.config.id2label[i] for i in range(model.config.num_labels)]
-        self.multi_label = model.config.num_labels > 50  # AudioSet taggers
+        problem = model.config.problem_type
+        # AudioSet checkpoints carry no problem_type; they are multi-label taggers with 527 classes.
+        self.multi_label = problem == "multi_label_classification" or (
+            problem is None and model.config.num_labels > 50
+        )
 
     @classmethod
     def from_pretrained(cls, checkpoint: str) -> ASTClassifier:
@@ -77,6 +84,31 @@ class ASTClassifier(AudioClassifier):
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         return self.model(input_values=inputs).logits
+
+    def embed(self, inputs: torch.Tensor) -> torch.Tensor:
+        # Mean of the [CLS] and distillation tokens after the final layer norm (what ASTMLPHead sees).
+        return self.model.audio_spectrogram_transformer(input_values=inputs).pooler_output
+
+    def new_head(self, labels: list[str]) -> nn.Module:
+        config = copy.deepcopy(self.model.config)
+        config.id2label = dict(enumerate(labels))
+        config.label2id = {label: i for i, label in enumerate(labels)}
+        head = ASTMLPHead(config)
+        # Keep the pretrained head's layer norm: the new linear layer starts from familiar statistics.
+        head.layernorm.load_state_dict(self.model.classifier.layernorm.state_dict())
+        return head.to(self.device)
+
+    def set_head(self, head: nn.Module, labels: list[str]) -> None:
+        self.model.classifier = head
+        self.model.config.id2label = dict(enumerate(labels))
+        self.model.config.label2id = {label: i for i, label in enumerate(labels)}
+        self.model.config.problem_type = "single_label_classification"
+        self.labels = list(labels)
+        self.multi_label = False
+
+    def save_pretrained(self, path) -> None:
+        self.model.save_pretrained(path)
+        self.extractor.save_pretrained(path)
 
     def input_shifted(self, offset: float) -> ASTClassifier:
         """The log-mel input enters only through the patch-embedding convolution (no padding), so

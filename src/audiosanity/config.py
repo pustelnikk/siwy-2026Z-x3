@@ -22,6 +22,8 @@ class DataConfig:
     clip_seconds: float = 4.0
     # Windows whose RMS is below this value are skipped (ESC-50 contains near-silent clips).
     min_rms: float = 1e-3
+    # ESC-50 folds to draw clips from; null = all. Use the held-out test fold of a trained head.
+    folds: list[int] | None = None
 
 
 @dataclass
@@ -109,9 +111,52 @@ class ExperimentConfig:
     plot: PlotConfig = field(default_factory=PlotConfig)
 
 
-def load_config(path: str | Path | None = None, overrides: list[str] | None = None) -> DictConfig:
+# --- Training a task-specific classification head on a frozen backbone (`audiosanity train-head`) ---
+
+
+@dataclass
+class HeadDataConfig:
+    dataset: str = "esc50"
+    root: str = "data/raw/ESC-50-master"
+    # Same window as the battery: the head is trained and evaluated on what the checks will explain.
+    clip_seconds: float = 4.0
+    # ESC-50 folds. The battery must then draw clips from test_folds only (data.folds in its config).
+    train_folds: list[int] = field(default_factory=lambda: [1, 2, 3])
+    val_folds: list[int] = field(default_factory=lambda: [4])
+    test_folds: list[int] = field(default_factory=lambda: [5])
+    # Windows per training clip, evenly spaced over the clip (augmentation); val/test use the centre only.
+    train_crops: int = 5
+
+
+@dataclass
+class HeadOptimConfig:
+    epochs: int = 200
+    batch_size: int = 128
+    lr: float = 1e-3
+    weight_decay: float = 1e-4
+
+
+@dataclass
+class TrainHeadConfig:
+    name: str = "head"
+    seed: int = 0
+    device: str = "auto"
+    arch: str = "ast"
+    # Backbone checkpoint whose head is replaced.
+    base_checkpoint: str = "MIT/ast-finetuned-audioset-10-10-0.4593"
+    # Where the trained model (loadable as model.checkpoint in a battery config) is written.
+    output_dir: str = "checkpoints/head"
+    # Clips per forward pass when computing the frozen backbone's embeddings.
+    embed_batch_size: int = 16
+    data: HeadDataConfig = field(default_factory=HeadDataConfig)
+    optim: HeadOptimConfig = field(default_factory=HeadOptimConfig)
+
+
+def load_config(
+    path: str | Path | None = None, overrides: list[str] | None = None, schema: type = ExperimentConfig
+) -> DictConfig:
     """Merge defaults <- YAML file <- command-line overrides and validate against the schema."""
-    cfg = OmegaConf.structured(ExperimentConfig)
+    cfg = OmegaConf.structured(schema)
     if path is not None:
         cfg = OmegaConf.merge(cfg, OmegaConf.load(path))
     if overrides:

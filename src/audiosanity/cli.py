@@ -49,6 +49,22 @@ def run(
     typer.echo(f"Results written to {run_dir}")
 
 
+@app.command("train-head")
+def train_head(
+    config: Annotated[Path, typer.Argument(exists=True, help="e.g. configs/ast_esc50_head.yaml")],
+    overrides: Annotated[list[str] | None, typer.Argument(help="Overrides like optim.epochs=50")] = None,
+) -> None:
+    """Train a task-specific head on a frozen backbone and save a loadable checkpoint."""
+    import json
+
+    from audiosanity.config import TrainHeadConfig, load_config
+    from audiosanity.heads import train_head as run_training
+
+    out_dir = run_training(load_config(config, overrides, schema=TrainHeadConfig))
+    accuracy = json.loads((out_dir / "metrics.json").read_text(encoding="utf-8"))["accuracy"]
+    typer.echo(f"Checkpoint written to {out_dir}  accuracy: {accuracy}")
+
+
 @app.command()
 def plot(
     run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],

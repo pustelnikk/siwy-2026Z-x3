@@ -35,6 +35,8 @@ uv run audiosanity download esc50   # ~600 MB do data/raw/ESC-50-master
 ```bash
 just smoke                                   # 4 klipy, ok. 30 s na GPU: sprawdza, czy wszystko działa
 just run configs/pilot.yaml                  # pilot: AST + ESC-50, 50 klipów, 4 metody, 5 testów
+just train-head                              # głowica ESC-50 na zamrożonym AST -> checkpoints/ast_esc50 (~4 min)
+just run configs/ast_esc50.yaml              # bateria na AST z głowicą ESC-50, klipy z foldu testowego 5
 just run configs/pilot.yaml data.n_clips=10 attribution.methods=[saliency]   # nadpisanie configu
 just test                                    # testy jednostkowe (małe losowe modele, bez pobierania)
 just lint / just fmt                         # ruff
@@ -56,6 +58,23 @@ Każdy przebieg tworzy `results/<name>_<data>/`:
 | `figures/<test>.png` | wykres per test (linia przerywana = próba kontrolna) |
 | `tb/` | logi TensorBoard |
 
+## Model ESC-50: głowica na zamrożonym backbone
+
+Publiczny checkpoint AST to tagger AudioSet (527 klas). Żeby wyjaśniać model, który rozwiązuje
+ESC-50, `audiosanity train-head` podmienia głowicę na 50-klasową i trenuje tylko ją; wagi backbone
+zostają zamrożone (linear probing). Podział na foldy ESC-50:
+
+| foldy | rola |
+|---|---|
+| 1–3 | trening głowicy (5 okien 4 s z każdego klipu jako augmentacja) |
+| 4 | wybór epoki (najlepsza dokładność walidacyjna) |
+| 5 | test; bateria (`configs/ast_esc50.yaml`, `data.folds: [5]`) wyjaśnia tylko te klipy |
+
+Okna mają tę samą długość co w baterii (4 s ze środka klipu). Wynik w `checkpoints/ast_esc50/`
+(poza gitem): checkpoint HF ładowany jak każdy inny (`model.checkpoint`), `metrics.json`,
+`predictions_test.csv`, logi TensorBoard. Wynik z 13.12 (seed 0): dokładność 99,0% / 94,7% / 90,7%
+(trening / walidacja / test).
+
 ## Struktura
 
 ```
@@ -64,6 +83,7 @@ src/audiosanity/
   config.py             schemat configu (dataclasses + OmegaConf)
   data.py               pobieranie ESC-50, wybór klipów, okna ze środka klipu
   models/               interfejs AudioClassifier + wrappery AST i wav2vec2 (HF)
+  heads.py              trening głowicy zadania na zamrożonym backbone (train-head)
   attribution.py        metody atrybucji (Captum) i explain(): fala -> mapa na siatce czas x częstotliwość
   transforms.py         gain, resampling, kodek (MP3/OGG przez libsndfile, z wyrównaniem opóźnienia)
   measures.py           normalizacje, miary podobieństwa, bootstrap
@@ -74,6 +94,7 @@ tests/                  pytest, małe losowo zainicjalizowane modele
 docs/                   design proposal
 data/raw/               surowe dane, tylko do odczytu (poza gitem)
 results/                wyniki przebiegów (poza gitem)
+checkpoints/            wytrenowane modele z train-head (poza gitem)
 ```
 
 ### Wspólna siatka map

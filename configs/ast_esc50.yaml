@@ -1,0 +1,38 @@
+# Battery on AST with the trained 50-class ESC-50 head (run `just train-head` first).
+# Clips come only from the held-out test fold 5, which the head never saw.
+name: ast_esc50
+seed: 0
+device: auto
+
+data:
+  dataset: esc50
+  root: data/raw/ESC-50-master
+  folds: [5]
+  n_clips: 300
+  clip_seconds: 4.0
+
+model:
+  arch: ast
+  checkpoint: checkpoints/ast_esc50
+
+attribution:
+  methods: [saliency, input_x_gradient, integrated_gradients, smoothgrad]
+  batch_size: 4
+  internal_batch_size: 8
+  ig_steps: 16
+  smoothgrad_samples: 16
+
+checks:
+  run: [randomization, shift, invariance, loudness, agreement]
+  normalizations: [raw, abs, abs_max]
+  measures: [spearman, pearson, ssim, topk]
+  shift:
+    shifts: [-25, -10, -3, 3, 10, 25]
+  invariance:
+    gains_db: [-12, -6, 6]
+    resample_rates: [8000, 22050]
+    codecs: [mp3, ogg]
+
+plot:
+  normalization: abs
+  measure: spearman

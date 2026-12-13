@@ -47,6 +47,24 @@ class AudioClassifier(nn.Module, ABC):
     def layer_groups(self) -> list[tuple[str, list[nn.Module]]]:
         """Layer groups ordered from the output towards the input (for cascading randomization)."""
 
+    # --- Classification head (training a task-specific head on a frozen backbone, see heads.py) ---
+
+    def embed(self, inputs: torch.Tensor) -> torch.Tensor:
+        """Backbone output ``(B, D)`` that the classification head receives."""
+        raise NotImplementedError(f"{type(self).__name__} does not support head training")
+
+    def new_head(self, labels: list[str]) -> nn.Module:
+        """A fresh, untrained head mapping ``embed()`` output to ``len(labels)`` logits."""
+        raise NotImplementedError(f"{type(self).__name__} does not support head training")
+
+    def set_head(self, head: nn.Module, labels: list[str]) -> None:
+        """Install ``head`` so that ``forward`` returns its logits, and rename the classes."""
+        raise NotImplementedError(f"{type(self).__name__} does not support head training")
+
+    def save_pretrained(self, path) -> None:
+        """Save model + preprocessing so that ``from_pretrained(path)`` restores this classifier."""
+        raise NotImplementedError(f"{type(self).__name__} cannot be saved")
+
     def input_shifted(self, offset: float) -> AudioClassifier:
         """Copy whose model input is shifted by ``offset`` and whose first layer compensates the shift.
 

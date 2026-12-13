@@ -1,0 +1,25 @@
+# 50-class ESC-50 head on the frozen AudioSet AST backbone (`just train-head`).
+# Output is a checkpoint used as model.checkpoint in configs/ast_esc50.yaml.
+name: ast_esc50_head
+seed: 0
+device: auto
+
+arch: ast
+base_checkpoint: MIT/ast-finetuned-audioset-10-10-0.4593
+output_dir: checkpoints/ast_esc50
+embed_batch_size: 16
+
+data:
+  dataset: esc50
+  root: data/raw/ESC-50-master
+  clip_seconds: 4.0      # same window as the battery
+  train_folds: [1, 2, 3]
+  val_folds: [4]         # epoch selection
+  test_folds: [5]        # held out; the battery explains clips from this fold
+  train_crops: 5
+
+optim:
+  epochs: 200
+  batch_size: 128
+  lr: 1.0e-3
+  weight_decay: 1.0e-4

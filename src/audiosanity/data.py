@@ -30,6 +30,8 @@ class Clip:
     name: str
     label: str
     wave: np.ndarray  # float32, shape (n_samples,)
+    target: int = -1  # class index in the dataset (ESC-50: column `target`)
+    fold: int = 0  # ESC-50 cross-validation fold (1-5)
 
 
 def resample(wave: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
@@ -70,6 +72,32 @@ def center_window(wave: np.ndarray, n_samples: int, offset: int = 0) -> np.ndarr
     return wave[start : start + n_samples]
 
 
+def load_esc50_meta(root: str | Path) -> pd.DataFrame:
+    meta_path = Path(root) / "meta" / "esc50.csv"
+    if not meta_path.exists():
+        raise FileNotFoundError(f"{meta_path} not found - run `just data` (audiosanity download) first")
+    return pd.read_csv(meta_path)
+
+
+def esc50_labels(root: str | Path) -> list[str]:
+    """Class names ordered by the ESC-50 ``target`` index."""
+    meta = load_esc50_meta(root)
+    return meta.drop_duplicates("target").sort_values("target")["category"].tolist()
+
+
+def _esc50_clip(root: Path, row, sample_rate: int) -> Clip:
+    wave = load_audio(root / "audio" / row.filename, sample_rate)
+    return Clip(name=row.filename, label=row.category, wave=wave, target=int(row.target), fold=int(row.fold))
+
+
+def load_esc50_folds(root: str | Path, folds: list[int], sample_rate: int) -> list[Clip]:
+    """Every clip of the given folds, in the order of the metadata file."""
+    root = Path(root)
+    meta = load_esc50_meta(root)
+    meta = meta[meta["fold"].isin(list(folds))]
+    return [_esc50_clip(root, row, sample_rate) for row in meta.itertuples()]
+
+
 def load_esc50_clips(
     root: str | Path,
     n_clips: int,
@@ -77,27 +105,31 @@ def load_esc50_clips(
     window_samples: int,
     min_rms: float = 1e-3,
     seed: int = 0,
+    folds: list[int] | None = None,
 ) -> list[Clip]:
-    """Pick ``n_clips`` random ESC-50 clips whose centre window is not silent."""
+    """Pick ``n_clips`` random ESC-50 clips (optionally only from ``folds``) with a non-silent centre."""
     root = Path(root)
-    meta_path = root / "meta" / "esc50.csv"
-    if not meta_path.exists():
-        raise FileNotFoundError(f"{meta_path} not found - run `just data` (audiosanity download) first")
-    meta = pd.read_csv(meta_path).sample(frac=1.0, random_state=seed)
+    meta = load_esc50_meta(root)
+    if folds:
+        meta = meta[meta["fold"].isin(list(folds))]
+    meta = meta.sample(frac=1.0, random_state=seed)
     clips: list[Clip] = []
     for row in meta.itertuples():
-        wave = load_audio(root / "audio" / row.filename, sample_rate)
-        window = center_window(wave, window_samples)
+        clip = _esc50_clip(root, row, sample_rate)
+        window = center_window(clip.wave, window_samples)
         if np.sqrt(np.mean(window**2)) < min_rms:
             continue
-        clips.append(Clip(name=row.filename, label=row.category, wave=wave))
+        clips.append(clip)
         if len(clips) == n_clips:
             break
-    log.info("Selected %d ESC-50 clips", len(clips))
+    log.info("Selected %d ESC-50 clips (folds: %s)", len(clips), list(folds) if folds else "all")
     return clips
 
 
 def load_clips(cfg, sample_rate: int, window_samples: int, seed: int) -> list[Clip]:
     if cfg.dataset == "esc50":
-        return load_esc50_clips(cfg.root, cfg.n_clips, sample_rate, window_samples, cfg.min_rms, seed)
+        folds = list(cfg.folds) if cfg.folds else None
+        return load_esc50_clips(
+            cfg.root, cfg.n_clips, sample_rate, window_samples, cfg.min_rms, seed, folds=folds
+        )
     raise ValueError(f"unknown dataset {cfg.dataset!r}")
