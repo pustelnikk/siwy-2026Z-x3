@@ -13,6 +13,7 @@ import numpy as np
 
 from audiosanity.checks.base import CheckContext
 from audiosanity.data import center_window
+from audiosanity.measures import rowwise_spearman
 
 NAME = "shift"
 
@@ -42,7 +43,10 @@ def run(ctx: CheckContext) -> list[dict]:
                 ref,
                 moved,
                 condition=f"shift_{k:+d}",
-                per_clip={"pred_change": np.abs(shifted.scores - orig.scores)},
+                per_clip={
+                    "pred_change": np.abs(shifted.scores - orig.scores),
+                    "model_similarity": rowwise_spearman(orig.probs, shifted.probs),
+                },
                 **meta,
             )
             rows += ctx.control(ref, moved, **meta)

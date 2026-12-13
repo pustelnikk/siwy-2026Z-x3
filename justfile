@@ -29,6 +29,10 @@ smoke:
 plot run_dir *overrides:
     uv run audiosanity plot {{run_dir}} {{overrides}}
 
+# Recompute pass/fail verdicts of a run: `just verdicts results/<run> verdict.margin=0.1`
+verdicts run_dir *overrides:
+    uv run audiosanity verdicts {{run_dir}} {{overrides}}
+
 # Unit tests (tiny random models, no downloads)
 test *args:
     uv run pytest {{args}}

@@ -6,6 +6,8 @@ A run directory contains:
     maps.npz         original attribution maps per method (n_clips, T, F)
     results.csv      every clip-level similarity (long format)
     summary.csv      means with bootstrap intervals per check/method/condition/normalisation/measure
+    verdicts.csv     pass / fail / inconclusive per check/method/condition/normalisation/measure
+    verdicts.md      check x method verdict table for the primary normalisation/measure
     figures/         <check>.png (primary normalisation/measure) and <check>_all.png per check
     tb/              TensorBoard logs
 """
@@ -30,6 +32,7 @@ from audiosanity.data import center_window, load_clips
 from audiosanity.measures import bootstrap_ci
 from audiosanity.models import load_model
 from audiosanity.plotting import plot_all
+from audiosanity.verdicts import write_verdicts
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +58,8 @@ def summarize(results: pd.DataFrame, n_boot: int = 1000, seed: int = 0) -> pd.Da
         row = dict(zip(GROUP_COLS, key, strict=True), mean=mean, ci_low=lo, ci_high=hi, n=len(group))
         if "pred_change" in group and group["pred_change"].notna().any():
             row["pred_change"] = group["pred_change"].mean()
+        if "model_similarity" in group and group["model_similarity"].notna().any():
+            row["model_similarity"] = group["model_similarity"].mean()
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -121,6 +126,7 @@ def run_experiment(cfg) -> Path:
             [summary, pd.DataFrame({"model": model_name, "method": unavailable, "status": "unavailable"})]
         )
     summary.to_csv(run_dir / "summary.csv", index=False)
+    write_verdicts(results, run_dir, cfg)
 
     log_tensorboard(run_dir / "tb", cfg, summary)
     plot_all(summary, run_dir / "figures", cfg.plot.normalization, cfg.plot.measure)

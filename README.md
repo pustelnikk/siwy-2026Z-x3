@@ -38,6 +38,7 @@ just run configs/pilot.yaml                  # pilot: AST + ESC-50, 50 klipów, 
 just train-head                              # głowica ESC-50 na zamrożonym AST -> checkpoints/ast_esc50 (~4 min)
 just run configs/ast_esc50.yaml              # bateria na AST z głowicą ESC-50, klipy z foldu testowego 5
 just run configs/pilot.yaml data.n_clips=10 attribution.methods=[saliency]   # nadpisanie configu
+just verdicts results/<przebieg>             # przelicz werdykty pass/fail (np. verdict.margin=0.1)
 just test                                    # testy jednostkowe (małe losowe modele, bez pobierania)
 just lint / just fmt                         # ruff
 just tb                                      # TensorBoard nad katalogiem results/
@@ -55,8 +56,34 @@ Każdy przebieg tworzy `results/<name>_<data>/`:
 | `maps.npz` | oryginalne mapy atrybucji, `(n_clips, T, F)` per metoda |
 | `results.csv` | wszystkie porównania na poziomie klipu (format długi) |
 | `summary.csv` | średnie + 95% CI per test / metoda / warunek / normalizacja / miara |
+| `verdicts.csv` | werdykt pass / fail / inconclusive / skip (loudness: effect / no_effect) per test / metoda / warunek / normalizacja / miara |
+| `verdicts.md` | tabela test × metoda dla głównej normalizacji i miary (`verdict.*` w configu) |
 | `figures/<test>.png` | wykres per test (linia przerywana = próba kontrolna) |
 | `tb/` | logi TensorBoard |
+
+## Reguła pass / fail (`verdicts.py`)
+
+Dla każdego klipu liczona jest różnica `d = wartość − odniesienie`, a z bootstrapu po klipach
+95% przedział średniej `[lo, hi]`. Margines `m` (domyślnie 0,05 w skali miary) określa, jaka różnica
+jest pomijalna.
+
+| test | odniesienie | oczekiwanie | pass | fail |
+|---|---|---|---|---|
+| randomization | kontrola (inny klip) | mapa nie bardziej podobna niż kontrola | `hi ≤ m` | `lo > m` |
+| shift, invariance | podobieństwo wyników modelu* | mapa zmienia się nie bardziej niż decyzja | `lo ≥ −m` | `hi < −m` |
+| loudness (diagnoza) | kontrola | czy mapa śledzi energię sygnału | `no_effect`: `−m ≤ lo, hi ≤ m` | `effect`: `lo > m` lub `hi < −m` |
+| agreement | kontrola | metody zgodne bardziej niż przypadkowo | `lo > m` | `hi ≤ m` |
+
+Loudness jest diagnozą, a nie werdyktem: śledzenie energii nie musi być błędem wyjaśnienia (zdarzenia
+dźwiękowe są głośne), dlatego wynik to `effect` / `no_effect`. Pozostałe przypadki to `inconclusive`,
+a brak danych to `skip`. Pass wymaga więc dowodu, a nie
+tylko braku istotnej różnicy. W tabeli `verdicts.md` randomizacja jest oceniana na w pełni
+zrandomizowanym modelu (ostatni krok kaskady); w pozostałych testach wystarczy jeden przegrany
+warunek, żeby test był `fail (k/n)`.
+
+\* Korelacja Spearmana wektorów wyników wszystkich klas przed i po zmianie (`model_similarity`
+w `results.csv`), zgodnie z kartą projektu: naruszenie porównujemy ze zmianą predykcji modelu.
+Porównywalna tylko z miarami korelacyjnymi (spearman, pearson); dla ssim/topk werdykt to `skip`.
 
 ## Model ESC-50: głowica na zamrożonym backbone
 
@@ -83,6 +110,7 @@ src/audiosanity/
   config.py             schemat configu (dataclasses + OmegaConf)
   data.py               pobieranie ESC-50, wybór klipów, okna ze środka klipu
   models/               interfejs AudioClassifier + wrappery AST i wav2vec2 (HF)
+  verdicts.py           reguła pass/fail i tabela werdyktów
   heads.py              trening głowicy zadania na zamrożonym backbone (train-head)
   attribution.py        metody atrybucji (Captum) i explain(): fala -> mapa na siatce czas x częstotliwość
   transforms.py         gain, resampling, kodek (MP3/OGG przez libsndfile, z wyrównaniem opóźnienia)

@@ -91,3 +91,11 @@ def bootstrap_ci(
     means = rng.choice(values, size=(n_boot, values.size), replace=True).mean(axis=1)
     lo, hi = np.quantile(means, [alpha / 2, 1 - alpha / 2])
     return float(values.mean()), float(lo), float(hi)
+
+
+def rowwise_spearman(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Spearman correlation of every row of ``a`` with the same row of ``b`` (e.g. class-score vectors).
+
+    Softmax and sigmoid are monotone, so on scores it equals the correlation of the logits.
+    """
+    return np.array([_flat_corr(spearmanr)(x, y) for x, y in zip(a, b, strict=True)])

@@ -48,5 +48,11 @@ def test_end_to_end(tmp_path, monkeypatch, arch):
         assert conditions.str.startswith("control").any(), f"{check} has no random control"
     results = pd.read_csv(run_dir / "results.csv")
     assert "pred_change" in results.columns
+    shifted = results[(results["check"] == "shift") & (results["condition"] != "control")]
+    assert shifted["model_similarity"].between(-1, 1).all()
+    verdicts = pd.read_csv(run_dir / "verdicts.csv")
+    assert set(verdicts["check"]) == checks
+    assert set(verdicts["verdict"]) <= {"pass", "fail", "effect", "no_effect", "inconclusive", "skip"}
+    assert (run_dir / "verdicts.md").exists()
     assert (run_dir / "maps.npz").exists()
     assert (run_dir / "config.yaml").exists()

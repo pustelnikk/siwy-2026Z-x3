@@ -22,6 +22,7 @@ from collections.abc import Callable
 import numpy as np
 
 from audiosanity.checks.base import CheckContext
+from audiosanity.measures import rowwise_spearman
 from audiosanity.transforms import codec_roundtrip, gain, resample_roundtrip
 
 NAME = "invariance"
@@ -66,7 +67,10 @@ def run(ctx: CheckContext) -> list[dict]:
                 check=NAME,
                 method=method,
                 condition=name,
-                per_clip={"pred_change": np.abs(new.scores - orig.scores)},
+                per_clip={
+                    "pred_change": np.abs(new.scores - orig.scores),
+                    "model_similarity": rowwise_spearman(orig.probs, new.probs),
+                },
             )
         ctx.progress(f"{NAME} {name}")
 
@@ -83,7 +87,10 @@ def run(ctx: CheckContext) -> list[dict]:
                 check=NAME,
                 method=method,
                 condition=name,
-                per_clip={"pred_change": np.abs(new.scores - orig.scores)},  # ~0 by construction
+                per_clip={  # the model is the same function: ~0 change, ~1 similarity
+                    "pred_change": np.abs(new.scores - orig.scores),
+                    "model_similarity": rowwise_spearman(orig.probs, new.probs),
+                },
             )
         del shifted_model
         ctx.progress(f"{NAME} {name}")

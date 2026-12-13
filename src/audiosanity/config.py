@@ -98,6 +98,15 @@ class PlotConfig:
 
 
 @dataclass
+class VerdictConfig:
+    # Differences from the reference smaller than this (on the measure's scale) count as no difference.
+    margin: float = 0.05
+    # Combination summarised in verdicts.md; verdicts.csv holds every combination.
+    normalization: str = "abs"
+    measure: str = "spearman"
+
+
+@dataclass
 class ExperimentConfig:
     name: str = "experiment"
     seed: int = 0
@@ -109,6 +118,7 @@ class ExperimentConfig:
     attribution: AttributionConfig = field(default_factory=AttributionConfig)
     checks: ChecksConfig = field(default_factory=ChecksConfig)
     plot: PlotConfig = field(default_factory=PlotConfig)
+    verdict: VerdictConfig = field(default_factory=VerdictConfig)
 
 
 # --- Training a task-specific classification head on a frozen backbone (`audiosanity train-head`) ---

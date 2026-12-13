@@ -95,6 +95,7 @@ class Explanation:
     maps: np.ndarray  # (B, T, F) signed attributions on the model grid
     targets: np.ndarray  # (B,) explained class indices
     scores: np.ndarray  # (B,) model score of the explained class
+    probs: np.ndarray | None = None  # (B, n_classes) all model scores (softmax / sigmoid)
 
 
 def explain(
@@ -112,7 +113,7 @@ def explain(
     if method not in METHODS:
         raise ValueError(f"unknown attribution method {method!r}; available: {sorted(METHODS)}")
     fn = METHODS[method]
-    maps, out_targets, scores = [], [], []
+    maps, out_targets, scores, all_probs = [], [], [], []
     for start in range(0, len(waves), cfg.batch_size):
         batch = np.asarray(waves[start : start + cfg.batch_size], dtype=np.float32)
         inputs = model.features(batch)
@@ -129,4 +130,7 @@ def explain(
         maps.append(model.to_grid(attr, batch.shape[-1]))
         out_targets.append(batch_targets)
         scores.append(probs[np.arange(len(batch)), batch_targets])
-    return Explanation(np.concatenate(maps), np.concatenate(out_targets), np.concatenate(scores))
+        all_probs.append(probs)
+    return Explanation(
+        np.concatenate(maps), np.concatenate(out_targets), np.concatenate(scores), np.concatenate(all_probs)
+    )

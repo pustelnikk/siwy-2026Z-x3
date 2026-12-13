@@ -81,6 +81,20 @@ def plot(
 
 
 @app.command()
+def verdicts(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    overrides: Annotated[list[str] | None, typer.Argument(help="e.g. verdict.margin=0.1")] = None,
+) -> None:
+    """Recompute pass/fail verdicts of an existing run from its results.csv and config.yaml."""
+    from audiosanity.config import load_config
+    from audiosanity.verdicts import write_verdicts
+
+    cfg = load_config(run_dir / "config.yaml", overrides)
+    write_verdicts(pd.read_csv(run_dir / "results.csv"), run_dir, cfg)
+    typer.echo((run_dir / "verdicts.md").read_text(encoding="utf-8"))
+
+
+@app.command()
 def methods() -> None:
     """List available models, attribution methods, checks and measures."""
     from audiosanity.attribution import METHODS
