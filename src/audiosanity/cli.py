@@ -9,6 +9,7 @@ from typing import Annotated
 import pandas as pd
 import typer
 
+# define a CLI app
 app = typer.Typer(add_completion=False, no_args_is_help=True, help=__doc__)
 
 
@@ -19,6 +20,7 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+    # only warning/error for specified external apps
     for noisy in ("httpx", "httpx2", "huggingface_hub", "urllib3"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
@@ -31,6 +33,7 @@ def download(
     """Download a dataset into data/raw (never modified afterwards)."""
     from audiosanity.data import download_esc50
 
+    # forces esc50 as sole valid dataset
     if dataset != "esc50":
         raise typer.BadParameter(f"unknown dataset {dataset!r}")
     typer.echo(download_esc50(raw_dir))
