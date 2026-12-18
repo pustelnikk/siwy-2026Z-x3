@@ -108,11 +108,11 @@ def run_experiment(cfg) -> Path:
     # ctx passed around during experiments, simplifies information (model, clips etc) propagation
     # between experiment steps
     ctx = CheckContext(model=model, clips=clips, windows=windows, cfg=cfg)
-    
+
     # count total rounds between checks
     ctx.total_rounds = 1 + sum(ROUNDS[name](ctx) for name in cfg.checks.run)
     unavailable = []
-    
+
     # calculate attr methods for the clips (windows)
     for method in cfg.attribution.methods:
         # don't perform attr test if specific test doesnt work on the specfiec model
@@ -124,7 +124,7 @@ def run_experiment(cfg) -> Path:
         ctx.originals[method] = ctx.explain(windows, method)
     ctx.progress("original maps")
 
-    # saves the calculated maps 
+    # saves the calculated maps
     np.savez_compressed(run_dir / "maps.npz", **{m: e.maps for m, e in ctx.originals.items()})
 
     first = next(iter(ctx.originals.values()))
@@ -138,7 +138,7 @@ def run_experiment(cfg) -> Path:
         }
     ).to_csv(run_dir / "predictions.csv", index=False)
     # runs sanity checks (randomization, shift, equivariance etc)
-    results = run_checks(ctx, model_name, run_dir) 
+    results = run_checks(ctx, model_name, run_dir)
     # statyistical summary ref vs other and ref vs ref'
     summary = summarize(results, cfg.n_bootstrap, cfg.seed)
     if unavailable:
