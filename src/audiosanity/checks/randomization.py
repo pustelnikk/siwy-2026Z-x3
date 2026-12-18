@@ -12,9 +12,16 @@ the trained model. A map that stays similar does not depend on the learned weigh
 
 Deviation from the paper: Adebayo et al. re-initialise weights from a truncated normal distribution
 (mean 0, std 0.01 for their CNN; a uniform distribution gave identical results). Here every parameter
-tensor is replaced by Gaussian noise with that tensor's own mean and standard
-deviation (``randomize_``). This needs no knowledge of how each architecture was initialised and keeps
-activations on the trained scale; it should be reported as such.
+tensor is replaced by Gaussian noise with that tensor's own standard deviation (``randomize_``): weight
+matrices and kernels get mean 0 as in the paper, vectors (biases, normalisation scales) keep their mean. This
+needs no knowledge of how each architecture was initialised and keeps activations near the trained scale; it
+should be reported as such.
+
+Networks with batch norm need one more step. Their running statistics describe the activations of the
+*trained* weights; with random weights they no longer fit, the ReLUs of CNN14 switch off layer by layer and
+the model stops reacting to its input, so every map is zero and nothing is tested. ``refresh_batch_norm``
+therefore re-estimates the statistics of the randomized layers on the analysed clips. The result is an
+ordinary random network.
 """
 
 from __future__ import annotations
@@ -24,33 +31,54 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 import torch
+from torch import nn
 
 from audiosanity.checks.base import CheckContext
 
 NAME = "randomization"
+BATCH_NORM_CLIPS = 16  # clips used to re-estimate batch-norm statistics
 MODES = {"cascading": NAME, "independent": f"{NAME}_independent"}
 
 
 @torch.no_grad()
 def randomize_(modules, generator: torch.Generator) -> None:
-    """Replace every parameter by Gaussian noise with the parameter tensor's own mean and std."""
+    """Replace every parameter by Gaussian noise of its own std (mean: 0 for weights, its own for vectors)."""
     for module in modules:
         for p in module.parameters():
             std = p.std() if p.numel() > 1 else p.abs()
             noise = torch.randn(p.shape, generator=generator).to(p.device, p.dtype)
-            p.copy_(noise * std + p.mean())
+            # A shared non-zero mean would push whole layers of a ReLU network below zero (CNN14's fc1).
+            p.copy_(noise * std + (0.0 if p.ndim > 1 else p.mean()))
+
+
+@torch.no_grad()
+def refresh_batch_norm(model, modules, waves) -> None:
+    """Re-estimate the running statistics of every batch norm inside ``modules`` (no-op if there is none)."""
+    layers = [m for mod in modules for m in mod.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+    if not layers:
+        return
+    momentum = [m.momentum for m in layers]
+    for m in layers:
+        m.reset_running_stats()
+        m.momentum = None  # plain average instead of an exponential one
+        m.train()
+    model(model.features(waves[:BATCH_NORM_CLIPS]))
+    for m, value in zip(layers, momentum, strict=True):
+        m.momentum = value
+        m.eval()
 
 
 @contextmanager
 def randomized(modules, generator: torch.Generator) -> Iterator[None]:
-    """Randomize ``modules`` inside the block and restore their trained weights afterwards."""
-    saved = [p.detach().clone() for m in modules for p in m.parameters()]
+    """Randomize ``modules`` inside the block and restore their trained state afterwards."""
+    tensors = [t for m in modules for t in (*m.parameters(), *m.buffers())]
+    saved = [t.detach().clone() for t in tensors]
     randomize_(modules, generator)
     try:
         yield
     finally:
         with torch.no_grad():
-            for p, value in zip((p for m in modules for p in m.parameters()), saved, strict=True):
+            for p, value in zip(tensors, saved, strict=True):
                 p.copy_(value)
 
 
@@ -92,12 +120,16 @@ def run(ctx: CheckContext) -> list[dict]:
         generator = torch.Generator().manual_seed(ctx.cfg.seed)
         for method, orig in ctx.originals.items():
             rows += ctx.control(orig.maps, check=check, method=method, step=0)
+        done = []  # modules randomized so far (cascading)
         for step, (name, modules) in enumerate(groups, start=1):
             if mode == "cascading":
                 randomize_(modules, generator)
+                done += modules
+                refresh_batch_norm(model, done, ctx.windows)
                 rows += _recompute(ctx, model, check, step, name)
             else:
                 with randomized(modules, generator):
+                    refresh_batch_norm(model, modules, ctx.windows)
                     rows += _recompute(ctx, model, check, step, name)
         del model
     return rows

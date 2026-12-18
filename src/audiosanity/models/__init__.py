@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from audiosanity.models.base import AudioClassifier
 from audiosanity.models.hf import ASTClassifier, Wav2Vec2Classifier
+from audiosanity.models.panns import PANNsClassifier
 
 REGISTRY: dict[str, type[AudioClassifier]] = {
     "ast": ASTClassifier,
+    "panns": PANNsClassifier,
     "wav2vec2": Wav2Vec2Classifier,
 }
 
@@ -20,4 +22,11 @@ def load_model(arch: str, checkpoint: str, device: str = "cpu") -> AudioClassifi
     return model.to(device).eval()
 
 
-__all__ = ["REGISTRY", "AudioClassifier", "ASTClassifier", "Wav2Vec2Classifier", "load_model"]
+__all__ = [
+    "REGISTRY",
+    "AudioClassifier",
+    "ASTClassifier",
+    "PANNsClassifier",
+    "Wav2Vec2Classifier",
+    "load_model",
+]

@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from audiosanity.data import Clip
-from audiosanity.models import ASTClassifier, Wav2Vec2Classifier
+from audiosanity.models import ASTClassifier, PANNsClassifier, Wav2Vec2Classifier
 
 SR = 16_000
 
@@ -32,7 +32,9 @@ def clips():
     return make_clips()
 
 
-@pytest.fixture(params=["ast", "wav2vec2"])
+TINY = {"ast": ASTClassifier, "panns": PANNsClassifier, "wav2vec2": Wav2Vec2Classifier}
+
+
+@pytest.fixture(params=list(TINY))
 def tiny_model(request):
-    model = ASTClassifier.tiny() if request.param == "ast" else Wav2Vec2Classifier.tiny()
-    return model.requires_grad_(False).eval()
+    return TINY[request.param].tiny().requires_grad_(False).eval()

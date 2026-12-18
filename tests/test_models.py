@@ -3,8 +3,8 @@ import copy
 import numpy as np
 import torch
 
-from audiosanity.attribution import METHODS, explain
-from audiosanity.checks.randomization import randomize_, randomized
+from audiosanity.attribution import METHODS, explain, is_available
+from audiosanity.checks.randomization import randomize_, randomized, refresh_batch_norm
 from audiosanity.config import AttributionConfig
 from audiosanity.data import center_window
 
@@ -26,6 +26,8 @@ def test_all_methods_run_and_fixed_targets_are_used(tiny_model, clips):
     waves = np.stack([center_window(c.wave, SR) for c in clips])
     targets = np.array([1, 2, 3])
     for method in METHODS:
+        if not is_available(method, tiny_model):
+            continue
         exp = explain(tiny_model, waves, method, CFG, targets=targets)
         np.testing.assert_array_equal(exp.targets, targets)
         assert np.isfinite(exp.maps).all()
@@ -57,9 +59,27 @@ def test_randomize_changes_only_selected_group(tiny_model):
 def test_randomized_restores_trained_weights(tiny_model):
     model = copy.deepcopy(tiny_model)
     name, modules = model.layer_groups()[1]
-    before = [p.clone() for p in model.parameters()]
+    if name == "fc1":  # CNN14: take a group with batch norm, whose buffers must be restored too
+        name, modules = model.layer_groups()[2]
+    before = [p.clone() for p in model.state_dict().values()]
+    waves = np.random.default_rng(0).normal(0, 0.1, (3, SR)).astype(np.float32)
     with randomized(modules, torch.Generator().manual_seed(0)):
-        inside = [p.clone() for p in model.parameters()]
-    after = list(model.parameters())
+        refresh_batch_norm(model, modules, waves)
+        inside = [p.clone() for p in model.state_dict().values()]
+    after = list(model.state_dict().values())
     assert any(not torch.equal(a, b) for a, b in zip(before, inside, strict=True)), name
     assert all(torch.equal(a, b) for a, b in zip(before, after, strict=True))
+
+
+def test_fully_randomized_model_still_reacts_to_its_input(tiny_model, clips):
+    """Otherwise all maps are zero and the randomization check tests nothing (CNN14 with stale batch norm)."""
+    model = copy.deepcopy(tiny_model)
+    waves = np.stack([center_window(c.wave, SR) for c in clips])
+    generator, done = torch.Generator().manual_seed(0), []
+    for _, modules in model.layer_groups():
+        randomize_(modules, generator)
+        done += modules
+        refresh_batch_norm(model, done, waves)
+    assert not any(m.training for m in model.modules())
+    logits = model(model.features(waves))
+    assert torch.isfinite(logits).all() and logits.std(0).max() > 1e-3

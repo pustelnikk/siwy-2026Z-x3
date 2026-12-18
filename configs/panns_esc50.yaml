@@ -1,0 +1,38 @@
+# Battery on CNN14 (PANNs) with the trained 50-class ESC-50 head
+# (run `just weights` and `just train-head configs/panns_esc50_head.yaml` first).
+# Clips come only from the held-out test fold 5, which the head never saw.
+name: panns_esc50
+seed: 0
+device: auto
+
+data:
+  dataset: esc50
+  root: data/raw/ESC-50-master
+  folds: [5]
+  n_clips: 300
+  clip_seconds: 4.0
+
+model:
+  arch: panns
+  checkpoint: checkpoints/panns_esc50
+
+attribution:
+  methods: [saliency, integrated_gradients, guided_backprop, lrp, occlusion]   # the five of the X3 grid
+  batch_size: 4
+  internal_batch_size: 8
+  ig_steps: 16
+
+checks:
+  run: [randomization, shift, invariance, loudness, agreement]
+  normalizations: [raw, abs, abs_max]
+  measures: [spearman, pearson, ssim, topk]
+  shift:
+    shifts: [-32, -25, -10, -3, 3, 10, 25, 32]   # 32 frames = total time stride of CNN14
+  invariance:
+    gains_db: [-12, -6, 6]
+    resample_rates: [8000, 22050]
+    codecs: [mp3, ogg]
+
+plot:
+  normalization: abs
+  measure: spearman

@@ -27,16 +27,20 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
 
 @app.command()
 def download(
-    dataset: Annotated[str, typer.Argument(help="Dataset to fetch (esc50).")] = "esc50",
+    name: Annotated[str, typer.Argument(help="What to fetch: esc50 (dataset) or panns (weights).")] = "esc50",
     raw_dir: Path = Path("data/raw"),
 ) -> None:
-    """Download a dataset into data/raw (never modified afterwards)."""
-    from audiosanity.data import download_esc50
+    """Download ESC-50 into data/raw (never modified afterwards) or CNN14 weights into checkpoints/panns."""
+    if name == "esc50":
+        from audiosanity.data import download_esc50
 
-    # forces esc50 as sole valid dataset
-    if dataset != "esc50":
-        raise typer.BadParameter(f"unknown dataset {dataset!r}")
-    typer.echo(download_esc50(raw_dir))
+        typer.echo(download_esc50(raw_dir))
+    elif name == "panns":
+        from audiosanity.models.panns import download_panns
+
+        typer.echo(download_panns())
+    else:
+        raise typer.BadParameter(f"unknown download {name!r}; available: esc50, panns")
 
 
 @app.command()

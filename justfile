@@ -13,6 +13,10 @@ setup:
 data:
     uv run audiosanity download esc50
 
+# Download the pretrained CNN14 (PANNs) weights into checkpoints/panns
+weights:
+    uv run audiosanity download panns
+
 # Run the battery: `just run configs/pilot.yaml data.n_clips=10`
 run config="configs/pilot.yaml" *overrides:
     uv run audiosanity run {{config}} {{overrides}}

@@ -49,6 +49,13 @@ class AttributionConfig:
     smoothgrad_samples: int = 16
     # Noise std as a fraction of the input range (Smilkov et al. use 0.1-0.2).
     smoothgrad_noise: float = 0.15
+    # Occlusion window in seconds x equal frequency bands (bands only for spectrogram models). A stride of
+    # 0.1 s keeps the windows on the patch grid of AST (10 frames).
+    occlusion_seconds: float = 0.2
+    occlusion_stride: float = 0.1
+    occlusion_bands: int = 8
+    occlusion_batch_size: int = 32
+    occlusion_baseline: str = "silence"  # zero | silence | mean; silence = the sound is removed
 
 
 @dataclass

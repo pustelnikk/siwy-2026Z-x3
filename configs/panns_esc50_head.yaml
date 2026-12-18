@@ -1,0 +1,25 @@
+# 50-class ESC-50 head on the frozen AudioSet CNN14 (`just train-head configs/panns_esc50_head.yaml`).
+# Output is a checkpoint used as model.checkpoint in configs/panns_esc50.yaml.
+name: panns_esc50_head
+seed: 0
+device: auto
+
+arch: panns
+base_checkpoint: checkpoints/panns/Cnn14_16k_mAP=0.438.pth   # `just weights`
+output_dir: checkpoints/panns_esc50
+embed_batch_size: 16
+
+data:
+  dataset: esc50
+  root: data/raw/ESC-50-master
+  clip_seconds: 4.0      # same window as the battery
+  train_folds: [1, 2, 3]
+  val_folds: [4]         # epoch selection
+  test_folds: [5]        # held out; the battery explains clips from this fold
+  train_crops: 5
+
+optim:
+  epochs: 200
+  batch_size: 128
+  lr: 1.0e-3
+  weight_decay: 1.0e-4

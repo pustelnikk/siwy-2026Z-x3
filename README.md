@@ -28,6 +28,7 @@ Wymagane: [uv](https://docs.astral.sh/uv/) oraz opcjonalnie [just](https://githu
 ```bash
 uv sync                          # tworzy .venv z zależnościami (także dev: pytest, ruff)
 uv run audiosanity download esc50   # ~600 MB do data/raw/ESC-50-master
+uv run audiosanity download panns   # ~360 MB, wagi CNN14 do checkpoints/panns (tylko dla PANNs)
 ```
 
 ## Użycie
@@ -37,6 +38,8 @@ just smoke                                   # 4 klipy, ok. 30 s na GPU: sprawdz
 just run configs/pilot.yaml                  # pilot: AST + ESC-50, 50 klipów, 4 metody, 5 testów
 just train-head                              # głowica ESC-50 na zamrożonym AST -> checkpoints/ast_esc50 (~4 min)
 just run configs/ast_esc50.yaml              # bateria na AST z głowicą ESC-50, klipy z foldu testowego 5
+just train-head configs/panns_esc50_head.yaml   # głowica ESC-50 na PANNs -> checkpoints/panns_esc50 (~1 min)
+just run configs/panns_esc50.yaml            # bateria na PANNs: 5 metod z karty projektu
 just run configs/pilot.yaml data.n_clips=10 attribution.methods=[saliency]   # nadpisanie configu
 just verdicts results/<przebieg>             # przelicz werdykty pass/fail (np. verdict.margin=0.1)
 just test                                    # testy jednostkowe (małe losowe modele, bez pobierania)
@@ -102,6 +105,27 @@ Okna mają tę samą długość co w baterii (4 s ze środka klipu). Wynik w `ch
 `predictions_test.csv`, logi TensorBoard. Wynik z 13.12 (seed 0): dokładność 99,0% / 94,7% / 90,7%
 (trening / walidacja / test).
 
+PANNs (CNN14, 16 kHz) ma głowicę trenowaną tak samo (`configs/panns_esc50_head.yaml`, wynik
+w `checkpoints/panns_esc50/`). Wynik z 18.12 (seed 0): 97,0% / 91,7% / 87,5%.
+
+## Metody atrybucji (`attribution.py`, `lrp.py`)
+
+| metoda | PANNs | AST | wav2vec 2.0 | uwagi |
+|---|---|---|---|---|
+| `saliency`, `integrated_gradients` | tak | tak | tak | Captum |
+| `guided_backprop` | tak | unavailable | unavailable | działa tylko na ReLU; transformery mają GELU |
+| `lrp` | tak | tak | tak | PANNs: reguła z⁺ w splotach, LRP-0 w warstwach gęstych; transformery: wariant Ali i in. (2022) |
+| `occlusion` | tak | tak | tak | okno 0,2 s co 0,1 s × 8 pasm (wav2vec 2.0: tylko czas), zastępowane ciszą |
+| `input_x_gradient`, `smoothgrad` | tak | tak | tak | dodatkowe, spoza piątki z karty |
+
+LRP na PANNs i na transformerach to dwa różne warianty tej samej rodziny, więc w tabeli wyników trzeba je
+tak opisać. Implementację na CNN14 porównano z biblioteką Zennit (zgodność do ok. 1e-6).
+
+**Randomizacja sieci z batch norm.** Po wylosowaniu wag statystyki batch norm przestają do nich pasować,
+a CNN14 przestaje reagować na wejście (same zerowe mapy). Dlatego test przelicza statystyki wylosowanych
+warstw na badanych klipach. Macierze wag losowane są ze średnią 0 (jak u Adebayo i in.), z zachowaniem
+odchylenia standardowego.
+
 ## Struktura
 
 ```
@@ -109,10 +133,11 @@ configs/                YAML z eksperymentami (schemat i wartości domyślne: sr
 src/audiosanity/
   config.py             schemat configu (dataclasses + OmegaConf)
   data.py               pobieranie ESC-50, wybór klipów, okna ze środka klipu
-  models/               interfejs AudioClassifier + wrappery AST i wav2vec2 (HF)
+  models/               interfejs AudioClassifier + wrappery AST i wav2vec2 (HF) oraz PANNs CNN14
   verdicts.py           reguła pass/fail i tabela werdyktów
   heads.py              trening głowicy zadania na zamrożonym backbone (train-head)
   attribution.py        metody atrybucji (Captum) i explain(): fala -> mapa na siatce czas x częstotliwość
+  lrp.py                reguły LRP dla wszystkich trzech architektur
   transforms.py         gain, resampling, kodek (MP3/OGG przez libsndfile, z wyrównaniem opóźnienia)
   measures.py           normalizacje, miary podobieństwa, bootstrap
   checks/               po jednym module na test + wspólny CheckContext
