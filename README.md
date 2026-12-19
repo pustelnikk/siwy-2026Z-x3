@@ -28,6 +28,7 @@ Wymagane: [uv](https://docs.astral.sh/uv/) oraz opcjonalnie [just](https://githu
 ```bash
 uv sync                          # tworzy .venv z zależnościami (także dev: pytest, ruff)
 uv run audiosanity download esc50   # ~600 MB do data/raw/ESC-50-master
+uv run audiosanity download sonics --split test --n-per-class 150   # próbka SONICS, zob. niżej
 ```
 
 ## Użycie
@@ -37,6 +38,9 @@ just smoke                                   # 4 klipy, ok. 30 s na GPU: sprawdz
 just run configs/pilot.yaml                  # pilot: AST + ESC-50, 50 klipów, 4 metody, 5 testów
 just train-head                              # głowica ESC-50 na zamrożonym AST -> checkpoints/ast_esc50 (~4 min)
 just run configs/ast_esc50.yaml              # bateria na AST z głowicą ESC-50, klipy z foldu testowego 5
+just sonics --split train --n-per-class 250  # pobranie próbki SONICS (też valid, test)
+just train-head configs/ast_sonics_head.yaml # głowica real/fake na zamrożonym AST -> checkpoints/ast_sonics
+just run configs/ast_sonics.yaml             # bateria na AST z głowicą SONICS, utwory ze splitu test
 just run configs/pilot.yaml data.n_clips=10 attribution.methods=[saliency]   # nadpisanie configu
 just verdicts results/<przebieg>             # przelicz werdykty pass/fail (np. verdict.margin=0.1)
 just test                                    # testy jednostkowe (małe losowe modele, bez pobierania)
@@ -102,13 +106,40 @@ Okna mają tę samą długość co w baterii (4 s ze środka klipu). Wynik w `ch
 `predictions_test.csv`, logi TensorBoard. Wynik z 13.12 (seed 0): dokładność 99,0% / 94,7% / 90,7%
 (trening / walidacja / test).
 
+## Zbiór SONICS
+
+[SONICS](https://huggingface.co/datasets/awsaf49/sonics) (Rahman i in., ICLR 2025; licencja
+CC BY-NC 4.0) to ok. 97 tys. utworów: prawdziwe oraz wygenerowane przez Suno i Udio. Split `test`
+zawiera też generatory niewidziane w treningu (udio-30s, chirp-v3, chirp-v2-xxl-alpha). Cały zbiór
+jest dużo większy, niż potrzeba, dlatego `audiosanity download sonics` pobiera zrównoważoną losową
+próbkę jednego splitu (`--split`, `--n-per-class`, `--seed`):
+
+- utwory wygenerowane: pojedyncze pliki mp3 czytane bezpośrednio z archiwów zip na Hugging Face
+  (bez pobierania 32 GB);
+- utwory prawdziwe: zbiór udostępnia tylko identyfikatory YouTube (zgodnie z instrukcją autorów
+  pobieramy ścieżkę audio przez `yt-dlp`, dekodowaną potem przez PyAV). Filmy niedostępne są
+  pomijane i zapisywane w `unavailable.txt`.
+
+Kolejne wywołania dopobierają brakujące utwory, a loader używa wszystkiego, co jest lokalnie
+w `data/raw/sonics`. Z utworu wczytywany jest tylko środek (`data.max_seconds`, domyślnie 10 s),
+a bateria bierze z niego okno `clip_seconds` jak dla ESC-50. Klipy są wybierane naprzemiennie
+real/fake (`data.split`, `data.n_clips`).
+
+`train-head` działa dla SONICS tak samo jak dla ESC-50, na oficjalnych splitach
+train / valid / test (tylko pobrane utwory), z głowicą 2-klasową `real` / `fake`.
+
+Uwaga: prawdziwe utwory (zmasterowane, z YouTube) są średnio wyraźnie głośniejsze od
+wygenerowanych. Detektor może się nauczyć tej różnicy zamiast cech generatora; warto to
+uwzględnić przy interpretacji (test loudness).
+
 ## Struktura
 
 ```
 configs/                YAML z eksperymentami (schemat i wartości domyślne: src/audiosanity/config.py)
 src/audiosanity/
   config.py             schemat configu (dataclasses + OmegaConf)
-  data.py               pobieranie ESC-50, wybór klipów, okna ze środka klipu
+  data.py               pobieranie ESC-50, wybór klipów, okna ze środka klipu, dekodowanie audio
+  sonics.py             próbka SONICS: fake'i z zipów na HF, prawdziwe utwory z YouTube
   models/               interfejs AudioClassifier + wrappery AST i wav2vec2 (HF)
   verdicts.py           reguła pass/fail i tabela werdyktów
   heads.py              trening głowicy zadania na zamrożonym backbone (train-head)

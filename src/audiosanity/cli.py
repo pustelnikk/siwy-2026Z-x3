@@ -21,22 +21,29 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
         datefmt="%H:%M:%S",
     )
     # only warning/error for specified external apps
-    for noisy in ("httpx", "httpx2", "huggingface_hub", "urllib3"):
+    for noisy in ("httpx", "httpx2", "huggingface_hub", "urllib3", "fsspec"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 @app.command()
 def download(
-    dataset: Annotated[str, typer.Argument(help="Dataset to fetch (esc50).")] = "esc50",
+    dataset: Annotated[str, typer.Argument(help="Dataset to fetch: esc50 | sonics.")] = "esc50",
     raw_dir: Path = Path("data/raw"),
+    split: Annotated[str, typer.Option(help="SONICS split to sample from (train | valid | test).")] = "test",
+    n_per_class: Annotated[int, typer.Option(help="SONICS: real and fake songs to fetch (each).")] = 150,
+    seed: int = 0,
 ) -> None:
-    """Download a dataset into data/raw (never modified afterwards)."""
-    from audiosanity.data import download_esc50
+    """Download a dataset into data/raw (never modified afterwards; SONICS samples can be extended)."""
+    if dataset == "esc50":
+        from audiosanity.data import download_esc50
 
-    # forces esc50 as sole valid dataset
-    if dataset != "esc50":
+        typer.echo(download_esc50(raw_dir))
+    elif dataset == "sonics":
+        from audiosanity.sonics import download_sonics
+
+        typer.echo(download_sonics(raw_dir, split, n_per_class, seed))
+    else:
         raise typer.BadParameter(f"unknown dataset {dataset!r}")
-    typer.echo(download_esc50(raw_dir))
 
 
 @app.command()

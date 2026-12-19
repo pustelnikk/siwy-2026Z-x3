@@ -1,0 +1,26 @@
+# Real vs fake head on the frozen AudioSet AST backbone (`just train-head configs/ast_sonics_head.yaml`).
+# Needs downloaded songs of all three splits, e.g.:
+#   just sonics --split train --n-per-class 250
+#   just sonics --split valid --n-per-class 50
+#   just sonics --split test --n-per-class 150
+name: ast_sonics_head
+seed: 0
+device: auto
+
+arch: ast
+base_checkpoint: MIT/ast-finetuned-audioset-10-10-0.4593
+output_dir: checkpoints/ast_sonics
+embed_batch_size: 16
+
+data:
+  dataset: sonics
+  root: data/raw/sonics
+  clip_seconds: 4.0      # same window as the battery
+  max_seconds: 10.0      # centre of each song that is loaded
+  train_crops: 5
+
+optim:
+  epochs: 200
+  batch_size: 128
+  lr: 1.0e-3
+  weight_decay: 1.0e-4

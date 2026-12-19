@@ -1,0 +1,39 @@
+# Battery on AST with the trained real/fake SONICS head (run `just train-head configs/ast_sonics_head.yaml`
+# first). Clips come from the downloaded part of the SONICS test split, half real and half fake.
+name: ast_sonics
+seed: 0
+device: auto
+
+data:
+  dataset: sonics
+  root: data/raw/sonics
+  split: test
+  n_clips: 300
+  clip_seconds: 4.0
+  max_seconds: 10.0
+
+model:
+  arch: ast
+  checkpoint: checkpoints/ast_sonics
+
+attribution:
+  methods: [saliency, input_x_gradient, integrated_gradients, smoothgrad]
+  batch_size: 4
+  internal_batch_size: 8
+  ig_steps: 16
+  smoothgrad_samples: 16
+
+checks:
+  run: [randomization, shift, invariance, loudness, agreement]
+  normalizations: [raw, abs, abs_max]
+  measures: [spearman, pearson, ssim, topk]
+  shift:
+    shifts: [-25, -10, -3, 3, 10, 25]
+  invariance:
+    gains_db: [-12, -6, 6]
+    resample_rates: [8000, 22050]
+    codecs: [mp3, ogg]
+
+plot:
+  normalization: abs
+  measure: spearman

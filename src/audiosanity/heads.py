@@ -5,10 +5,14 @@ ESC-50, its head is replaced by a 50-class head trained on ESC-50 while every ba
 frozen. Because the backbone is frozen, its embeddings are computed once and the head is trained on
 them, which takes seconds instead of hours.
 
-Split (ESC-50 has five predefined folds):
-    train_folds -> fit the head (several windows per clip as augmentation)
-    val_folds   -> choose the epoch (best validation accuracy)
-    test_folds  -> report accuracy; the battery later explains clips from these folds only
+Splits:
+    train -> fit the head (several windows per clip as augmentation)
+    val   -> choose the epoch (best validation accuracy)
+    test  -> report accuracy; the battery later explains clips from this split only
+
+ESC-50 uses its predefined folds (``train_folds`` / ``val_folds`` / ``test_folds``). SONICS uses its
+official train / valid / test splits, restricted to the songs downloaded with
+``audiosanity download sonics --split <split>``; its head separates real (0) from fake (1) songs.
 
 Every window has the same length as in the battery (``clip_seconds``), so the head is trained on
 exactly the kind of input that is explained later.
@@ -51,13 +55,46 @@ def crop_offsets(clip_samples: int, window_samples: int, n_crops: int, hop: int)
     return sorted({int(np.clip(round(o / hop) * hop, -margin, margin)) for o in raw})
 
 
-def windows_of(clips: list[Clip], window_samples: int, offsets: list[int]) -> tuple[np.ndarray, np.ndarray]:
+def windows_of(
+    clips: list[Clip], window_samples: int, n_crops: int, hop: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """``n_crops`` windows per clip (offsets computed per clip, since recordings may differ in length)."""
     waves, targets = [], []
     for clip in clips:
-        for offset in offsets:
+        if len(clip.wave) < window_samples:
+            continue
+        for offset in crop_offsets(len(clip.wave), window_samples, n_crops, hop):
             waves.append(center_window(clip.wave, window_samples, offset))
             targets.append(clip.target)
     return np.stack(waves), np.asarray(targets, dtype=np.int64)
+
+
+def dataset_splits(data_cfg, sample_rate: int) -> tuple[list[str], dict[str, tuple[list[Clip], str]]]:
+    """Class names and, per split (train / val / test), its clips and a description for logs/metrics."""
+    if data_cfg.dataset == "esc50":
+        labels = esc50_labels(data_cfg.root)
+        splits = {
+            name: (load_esc50_folds(data_cfg.root, list(folds), sample_rate), f"folds {list(folds)}")
+            for name, folds in (
+                ("train", data_cfg.train_folds),
+                ("val", data_cfg.val_folds),
+                ("test", data_cfg.test_folds),
+            )
+        }
+        return labels, splits
+    if data_cfg.dataset == "sonics":
+        from audiosanity.sonics import CLASSES, load_sonics_songs
+
+        splits = {}
+        for name, split in (("train", "train"), ("val", "valid"), ("test", "test")):
+            clips = load_sonics_songs(data_cfg.root, split, sample_rate, data_cfg.max_seconds)
+            if not clips:
+                raise FileNotFoundError(
+                    f"no SONICS {split} songs downloaded - run `audiosanity download sonics --split {split}`"
+                )
+            splits[name] = (clips, f"split {split}")
+        return list(CLASSES), splits
+    raise ValueError(f"head training does not support dataset {data_cfg.dataset!r}")
 
 
 @torch.no_grad()
@@ -118,8 +155,6 @@ def fit_head(
 
 def train_head(cfg) -> Path:
     """Run the whole procedure described in the module docstring; returns the output directory."""
-    if cfg.data.dataset != "esc50":
-        raise ValueError(f"head training supports only esc50 so far, got {cfg.data.dataset!r}")
     seed_everything(cfg.seed)
     out_dir = Path(cfg.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -127,23 +162,22 @@ def train_head(cfg) -> Path:
 
     device = resolve_device(cfg.device)
     model = load_model(cfg.arch, cfg.base_checkpoint, device)
-    labels = esc50_labels(cfg.data.root)
     window = int(cfg.data.clip_seconds * model.sample_rate)
+    labels, sources = dataset_splits(cfg.data, model.sample_rate)
 
     splits = {}
-    for split, folds, n_crops in (
-        ("train", cfg.data.train_folds, cfg.data.train_crops),
-        ("val", cfg.data.val_folds, 1),
-        ("test", cfg.data.test_folds, 1),
-    ):
-        clips = load_esc50_folds(cfg.data.root, list(folds), model.sample_rate)
-        offsets = crop_offsets(len(clips[0].wave), window, n_crops, model.hop_length)
-        waves, targets = windows_of(clips, window, offsets)
-        log.info(
-            "%-5s folds %s: %d clips -> %d windows, embedding...", split, list(folds), len(clips), len(waves)
-        )
+    for split, (clips, description) in sources.items():
+        clips = [c for c in clips if len(c.wave) >= window]
+        n_crops = cfg.data.train_crops if split == "train" else 1
+        waves, targets = windows_of(clips, window, n_crops, model.hop_length)
+        log.info("%-5s %s: %d clips -> %d windows, embedding...", split, description, len(clips), len(waves))
         x = embed_waves(model, waves, cfg.embed_batch_size).to(device)
-        splits[split] = {"clips": clips, "x": x, "y": torch.as_tensor(targets, device=device)}
+        splits[split] = {
+            "clips": clips,
+            "description": description,
+            "x": x,
+            "y": torch.as_tensor(targets, device=device),
+        }
 
     head = model.new_head(labels).to(device)
     head.requires_grad_(True)
@@ -170,6 +204,7 @@ def train_head(cfg) -> Path:
         {
             "file": [c.name for c in test_clips],
             "label": [c.label for c in test_clips],
+            "source": [c.source for c in test_clips],
             "predicted": [labels[i] for i in probs.argmax(1)],
             "score": probs.max(1),
             "correct": probs.argmax(1) == np.array([c.target for c in test_clips]),
@@ -182,7 +217,9 @@ def train_head(cfg) -> Path:
         "base_checkpoint": cfg.base_checkpoint,
         "n_classes": len(labels),
         "clip_seconds": cfg.data.clip_seconds,
-        "folds": {s: list(cfg.data[f"{s}_folds"]) for s in ("train", "val", "test")},
+        "dataset": cfg.data.dataset,
+        "splits": {s: v["description"] for s, v in splits.items()},
+        "n_clips": {s: len(v["clips"]) for s, v in splits.items()},
         "n_windows": {s: len(v["y"]) for s, v in splits.items()},
         "best_epoch": best["epoch"],
         "accuracy": {"train": train_acc, "val": best["val_acc"], "test": test_acc},

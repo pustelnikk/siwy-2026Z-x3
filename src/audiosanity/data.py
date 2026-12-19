@@ -30,8 +30,9 @@ class Clip:
     name: str
     label: str
     wave: np.ndarray  # float32, shape (n_samples,)
-    target: int = -1  # class index in the dataset (ESC-50: column `target`)
+    target: int = -1  # class index in the dataset (ESC-50: column `target`; SONICS: 0 real, 1 fake)
     fold: int = 0  # ESC-50 cross-validation fold (1-5)
+    source: str = ""  # SONICS: generator of a fake song (e.g. chirp-v3.5) or "youtube" for real songs
 
 
 def resample(wave: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
@@ -41,9 +42,35 @@ def resample(wave: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
     return resample_poly(wave, sr_out // g, sr_in // g).astype(np.float32)
 
 
-def load_audio(path: str | Path, sample_rate: int) -> np.ndarray:
-    wave, sr = sf.read(path, dtype="float32", always_2d=True)
-    return resample(wave.mean(axis=1), sr, sample_rate)
+def _decode_av(path: Path) -> tuple[np.ndarray, int]:
+    """Decode formats libsndfile cannot read (e.g. m4a from YouTube) with PyAV; returns mono + rate.
+
+    Channels are averaged here like for every other file: PyAV's own stereo->mono downmix adds gain.
+    """
+    import av
+
+    with av.open(str(path)) as container:
+        stream = container.streams.audio[0]
+        resampler = av.AudioResampler(format="fltp")  # planar float, original layout and rate
+        frames = [out.to_ndarray() for frame in container.decode(stream) for out in resampler.resample(frame)]
+        frames += [out.to_ndarray() for out in resampler.resample(None)]
+        return np.concatenate(frames, axis=1).mean(axis=0).astype(np.float32), stream.rate
+
+
+def load_audio(path: str | Path, sample_rate: int, max_seconds: float | None = None) -> np.ndarray:
+    """Mono waveform at ``sample_rate``; recordings longer than ``max_seconds`` keep only their centre.
+
+    The whole file is decoded before cutting: seeking inside mp3 files produces decoder glitches.
+    """
+    path = Path(path)
+    try:
+        stereo, sr = sf.read(path, dtype="float32", always_2d=True)
+        wave = stereo.mean(axis=1)
+    except sf.LibsndfileError:
+        wave, sr = _decode_av(path)
+    if max_seconds is not None and len(wave) > int(max_seconds * sr):
+        wave = center_window(wave, int(max_seconds * sr))
+    return resample(wave, sr, sample_rate)
 
 
 def download_esc50(raw_dir: str | Path = "data/raw") -> Path:
@@ -131,5 +158,11 @@ def load_clips(cfg, sample_rate: int, window_samples: int, seed: int) -> list[Cl
         folds = list(cfg.folds) if cfg.folds else None
         return load_esc50_clips(
             cfg.root, cfg.n_clips, sample_rate, window_samples, cfg.min_rms, seed, folds=folds
+        )
+    if cfg.dataset == "sonics":
+        from audiosanity.sonics import load_sonics_clips
+
+        return load_sonics_clips(
+            cfg.root, cfg.split, cfg.n_clips, sample_rate, window_samples, cfg.max_seconds, cfg.min_rms, seed
         )
     raise ValueError(f"unknown dataset {cfg.dataset!r}")

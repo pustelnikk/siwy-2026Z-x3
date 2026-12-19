@@ -13,6 +13,10 @@ setup:
 data:
     uv run audiosanity download esc50
 
+# Sample SONICS songs into data/raw/sonics: `just sonics --split train --n-per-class 500`
+sonics *args:
+    uv run audiosanity download sonics {{args}}
+
 # Run the battery: `just run configs/pilot.yaml data.n_clips=10`
 run config="configs/pilot.yaml" *overrides:
     uv run audiosanity run {{config}} {{overrides}}

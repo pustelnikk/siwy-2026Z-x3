@@ -24,6 +24,10 @@ class DataConfig:
     min_rms: float = 1e-3
     # ESC-50 folds to draw clips from; null = all. Use the held-out test fold of a trained head.
     folds: list[int] | None = None
+    # SONICS split to draw clips from (train | valid | test); only songs already downloaded are used.
+    split: str = "test"
+    # Long recordings (SONICS songs, minutes long) are loaded only around their centre.
+    max_seconds: float = 10.0
 
 
 @dataclass
@@ -130,6 +134,8 @@ class HeadDataConfig:
     root: str = "data/raw/ESC-50-master"
     # Same window as the battery: the head is trained and evaluated on what the checks will explain.
     clip_seconds: float = 4.0
+    # SONICS: official train / valid / test splits (only downloaded songs), loaded around their centre.
+    max_seconds: float = 10.0
     # ESC-50 folds. The battery must then draw clips from test_folds only (data.folds in its config).
     train_folds: list[int] = field(default_factory=lambda: [1, 2, 3])
     val_folds: list[int] = field(default_factory=lambda: [4])
