@@ -12,10 +12,10 @@ the trained model. A map that stays similar does not depend on the learned weigh
 
 Deviation from the paper: Adebayo et al. re-initialise weights from a truncated normal distribution
 (mean 0, std 0.01 for their CNN; a uniform distribution gave identical results). Here every parameter
-tensor is replaced by Gaussian noise with that tensor's own standard deviation (``randomize_``): weight
-matrices and kernels get mean 0 as in the paper, vectors (biases, normalisation scales) keep their mean. This
-needs no knowledge of how each architecture was initialised and keeps activations near the trained scale; it
-should be reported as such.
+tensor is replaced by Gaussian noise with that tensor's own standard deviation (``randomize_``): weights and
+biases get mean 0 as in the paper, normalisation scales (centred on 1) keep their mean. This needs no
+knowledge of how each architecture was initialised and keeps activations near the trained scale; it should
+be reported as such.
 
 Networks with batch norm need one more step. Their running statistics describe the activations of the
 *trained* weights; with random weights they no longer fit, the ReLUs of CNN14 switch off layer by layer and
@@ -42,13 +42,17 @@ MODES = {"cascading": NAME, "independent": f"{NAME}_independent"}
 
 @torch.no_grad()
 def randomize_(modules, generator: torch.Generator) -> None:
-    """Replace every parameter by Gaussian noise of its own std (mean: 0 for weights, its own for vectors)."""
+    """Replace every parameter by Gaussian noise of its own std; only normalisation scales keep their mean.
+
+    A shared non-zero mean would push whole layers of a ReLU network below zero: the trained batch-norm biases
+    of CNN14 average about -1, and keeping that left up to half of the clips with an all-zero gradient.
+    """
     for module in modules:
-        for p in module.parameters():
+        for name, p in module.named_parameters():
             std = p.std() if p.numel() > 1 else p.abs()
             noise = torch.randn(p.shape, generator=generator).to(p.device, p.dtype)
-            # A shared non-zero mean would push whole layers of a ReLU network below zero (CNN14's fc1).
-            p.copy_(noise * std + (0.0 if p.ndim > 1 else p.mean()))
+            is_scale = p.ndim == 1 and not name.endswith("bias")
+            p.copy_(noise * std + (p.mean() if is_scale else 0.0))
 
 
 @torch.no_grad()
@@ -117,7 +121,8 @@ def run(ctx: CheckContext) -> list[dict]:
         check = MODES[mode]
         model = copy.deepcopy(ctx.model)
         groups = selected_groups(model, ctx.cfg)
-        generator = torch.Generator().manual_seed(ctx.cfg.seed)
+        seed = ctx.cfg.checks.randomization.seed
+        generator = torch.Generator().manual_seed(ctx.cfg.seed if seed is None else seed)
         for method, orig in ctx.originals.items():
             rows += ctx.control(orig.maps, check=check, method=method, step=0)
         done = []  # modules randomized so far (cascading)

@@ -65,6 +65,9 @@ class RandomizationConfig:
     # cascading:   groups randomized cumulatively from the output (Adebayo et al., 2018, Fig. 2)
     # independent: one group at a time, all others trained (Adebayo et al., 2018, independent variant)
     modes: list[str] = field(default_factory=lambda: ["cascading"])
+    # Seed of the random weights; null = the experiment seed. Vary it to repeat the check with other random
+    # networks on the same clips.
+    seed: int | None = None
 
 
 @dataclass

@@ -123,7 +123,7 @@ tak opisać. Implementację na CNN14 porównano z biblioteką Zennit (zgodność
 
 **Randomizacja sieci z batch norm.** Po wylosowaniu wag statystyki batch norm przestają do nich pasować,
 a CNN14 przestaje reagować na wejście (same zerowe mapy). Dlatego test przelicza statystyki wylosowanych
-warstw na badanych klipach. Macierze wag losowane są ze średnią 0 (jak u Adebayo i in.), z zachowaniem
+warstw na badanych klipach. Wagi i biasy losowane są ze średnią 0 (jak u Adebayo i in.), z zachowaniem
 odchylenia standardowego.
 
 ## Struktura

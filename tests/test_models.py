@@ -1,6 +1,7 @@
 import copy
 
 import numpy as np
+import pytest
 import torch
 
 from audiosanity.attribution import METHODS, explain, is_available
@@ -71,15 +72,27 @@ def test_randomized_restores_trained_weights(tiny_model):
     assert all(torch.equal(a, b) for a, b in zip(before, after, strict=True))
 
 
-def test_fully_randomized_model_still_reacts_to_its_input(tiny_model, clips):
-    """Otherwise all maps are zero and the randomization check tests nothing (CNN14 with stale batch norm)."""
+@pytest.mark.parametrize("seed", range(4))
+def test_fully_randomized_model_still_reacts_to_every_clip(tiny_model, clips, seed):
+    """Otherwise maps are zero and the randomization check tests nothing (CNN14 with stale batch norm or
+    negative biases)."""
     model = copy.deepcopy(tiny_model)
     waves = np.stack([center_window(c.wave, SR) for c in clips])
-    generator, done = torch.Generator().manual_seed(0), []
+    generator, done = torch.Generator().manual_seed(seed), []
     for _, modules in model.layer_groups():
         randomize_(modules, generator)
         done += modules
         refresh_batch_norm(model, done, waves)
     assert not any(m.training for m in model.modules())
-    logits = model(model.features(waves))
-    assert torch.isfinite(logits).all() and logits.std(0).max() > 1e-3
+    maps = explain(model, waves, "saliency", CFG, targets=np.array([1, 2, 3])).maps
+    assert np.isfinite(maps).all() and (np.abs(maps).max(axis=(1, 2)) > 0).all()
+
+
+def test_randomize_centres_weights_and_biases_but_not_scales():
+    norm = torch.nn.BatchNorm2d(4096)
+    with torch.no_grad():
+        norm.weight.normal_(1.0, 0.2)
+        norm.bias.normal_(-1.0, 0.3)
+        randomize_([norm], torch.Generator().manual_seed(0))
+    assert abs(norm.weight.mean() - 1.0) < 0.05 and abs(norm.weight.std() - 0.2) < 0.05
+    assert abs(norm.bias.mean()) < 0.05 and abs(norm.bias.std() - 0.3) < 0.05
